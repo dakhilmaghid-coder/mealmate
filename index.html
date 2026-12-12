@@ -106,7 +106,7 @@ const v3=(function installV3(){
  function textPick(v){draft.exclude=v}
  function boolPick(k,v){draft[k]=v}function multiPick(k,v,on){draft[k]=on?[...new Set([...(draft[k]||[]),v])]:(draft[k]||[]).filter(x=>x!==v)}
  function allergyPick(v,on){draft.allergies=on?[...new Set([...draft.allergies,v])]:draft.allergies.filter(x=>x!==v)}
- function nextWizard(){if(step<6){step++;draw();window.scrollTo(0,0);return}state.settings={...draft,mode:draft.goal==='cheap'?'cheap':'balanced'};state.onboarded=true;state.day=0;state.locks={};draft=null;view='plan';generate();window.scrollTo(0,0)}
+ function nextWizard(){if(step<6){step++;draw();window.scrollTo(0,0);return}state.settings={...draft,mode:draft.goal==='cheap'?'cheap':'balanced'};state.onboarded=true;state.day=0;state.locks={};draft=null;view='plan';generate();window.scrollTo(0,0);if(typeof v41!=='undefined')v41.refreshPrices()}
  function backWizard(){step=Math.max(0,step-1);draw();window.scrollTo(0,0)}
  function cancelWizard(){draft=null;view='settings';render()}
  Object.assign(window,{startWizard,pick,numberPick,textPick,boolPick,multiPick,allergyPick,nextWizard,backWizard,cancelWizard});
@@ -261,7 +261,7 @@ const v3=(function installV3(){
  function ageDays(date,now=Date.now()){let t=Date.parse(date);return Number.isFinite(t)?(now-t)/86400000:Infinity}
  function fresh(p){let a=ageDays(p.date);return a>=-1&&a<=14}
  function normalize(row){
-  const l=row.location||{},id=Number(row.location_osm_id??l.osm_id);if(id!==osmId||String(row.location_osm_type??l.osm_type).toUpperCase()!=='NODE'||row.currency!=='EUR'||!fresh(row)||row.duplicate_of||row.price_is_discounted||!row.proof_id)return null;
+  const l=row.location||{},id=Number(row.location_osm_id??l.osm_id);if(id!==osmId||String(row.location_osm_type??l.osm_type).toUpperCase()!=='NODE'||row.currency!=='EUR'||!fresh(row)||row.duplicate_of||row.price_is_discounted||row.proof?.draft||!row.proof_id)return null;
   let price=Number(row.price);if(!Number.isFinite(price)||price<=0||price>200)return null;
   let product=row.product||{},name=String(product.product_name||row.product_name||'').trim(),n='',size=0,loose=false;
   if(row.price_per==='KILOGRAM'&&catMap[row.category_tag]){n=catMap[row.category_tag];size=1000;loose=true;name=n+' (lose Ware)'}
@@ -271,7 +271,7 @@ const v3=(function installV3(){
  }
  function combine(rows){let items={};for(const row of rows){let p=normalize(row);if(p&&(!items[p.n]||p.date>items[p.n].date))items[p.n]=p}return items}
  const oldPrice=priceOf;priceOf=function(n){if(state.prices[n])return state.prices[n];let p=feed.items?.[n];if(p&&fresh(p))return p;return oldPrice(n)};
- const oldLabel=sourceLabel;sourceLabel=function(p){return p.kind==='Open Prices'?'REWE · gemeldet '+p.date:p.kind==='Wolt-Preisstand'?'REWE via Wolt · alter Lieferpreis':oldLabel(p)};
+ const oldLabel=sourceLabel;sourceLabel=function(p){return p.kind==='Open Prices'?'REWE · gemeldet '+p.date:p.kind==='Wolt-Preisstand'?'REWE via Wolt · Preisstand 12.12.26':oldLabel(p)};
  priceNote=function(){let b=basket().filter(x=>x.q>0),f=b.filter(x=>x.p.kind==='Open Prices').length,own=b.filter(x=>x.p.kind==='Eigener Preis').length;return f+' von '+b.length+' Positionen mit frischem gemeldetem REWE-Preis · '+own+' eigene Preise. Rest: ältere Lieferpreise oder Schätzungen. Keine Live-API.'};
  function statusText(){let n=Object.values(feed.items||{}).filter(fresh).length;return syncing?'Preise werden geprüft …':feed.status==='error'?'Abruf fehlgeschlagen. Letzte gültige Daten bzw. Schätzungen bleiben erhalten.':feed.status==='never'?'Noch kein Abruf.':n?'Letzter Abruf: '+new Date(feed.at).toLocaleString('de-DE')+' · '+n+' aktuelle passende Zutaten':'Letzter Abruf: '+new Date(feed.at).toLocaleString('de-DE')+' · keine passenden frischen Meldungen.'}
  async function refreshPrices(force=false){if(syncing||!force&&Date.now()-feed.at<6*3600000)return;syncing=true;updateStatus();try{let all=[],page=1,max=1;do{const params=new URLSearchParams({location_osm_id:String(osmId),location_osm_type:'NODE',currency:'EUR',date__gte:new Date(Date.now()-14*86400000).toISOString().slice(0,10),size:'100',page:String(page)});let res=await fetch(api+'?'+params,{credentials:'omit',cache:'no-store',signal:AbortSignal.timeout(12000)});if(!res.ok)throw Error('HTTP '+res.status);let data=await res.json();if(!Array.isArray(data.items))throw Error('Unexpected response');all.push(...data.items);max=Math.min(Number(data.pages)||1,5);page++}while(page<=max);feed={status:'ok',at:Date.now(),items:combine(all)}}catch(e){feed={...feed,status:'error',at:Date.now()}}finally{syncing=false;try{localStorage.setItem('mealmate-openprices-v1',JSON.stringify(feed))}catch(e){}if(state.onboarded&&(view==='shop'||view==='settings'||view==='plan'))render();else updateStatus()}}
@@ -280,5 +280,5 @@ const v3=(function installV3(){
  Object.assign(window,{refreshPrices});
  render=function(){oldRender();if(!state.onboarded)return;let main=$('main');if(view==='plan'){let e=main.querySelector('.hero .eyebrow');if(e)e.textContent='MealMate 4.1 · Dein Alltag';main.querySelectorAll('article').forEach((el,m)=>{let i=state.plan[state.day]?.[m];if(i!==undefined){let image=document.createElement('div');image.className='plan-photo';image.textContent=R[i][1];el.insertBefore(image,el.children[1]||null);mount(image,i)}})}if(view==='recipes')decorateRecipes();if(view==='shop'||view==='settings')main.insertBefore(pricePanel(),main.querySelector('.card')||null)};
  return {normalize,combine,queries,refreshPrices};
-})();if(!state.onboarded)render();else if(state.plan.length!==7||state.plan.some(r=>r.length!==state.settings.meals||r.some(i=>!R[i])))generate();else render();if(state.onboarded)v41.refreshPrices();if((location.protocol==='https:'||location.hostname==='localhost')&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
+})();if(!state.onboarded)render();else if(state.plan.length!==7||state.plan.some(r=>r.length!==state.settings.meals||r.some(i=>!R[i])))generate();else render();if(state.onboarded)v41.refreshPrices();document.addEventListener('visibilitychange',()=>{if(!document.hidden&&state.onboarded)v41.refreshPrices()});if((location.protocol==='https:'||location.hostname==='localhost')&&'serviceWorker' in navigator)navigator.serviceWorker.register('./sw.js').catch(()=>{});
 </script></body></html>
